@@ -2,8 +2,8 @@
 
 Minimal reproduction of a bug where a TinyGo sketch that writes to
 `machine.Serial` produces **no output** on `/dev/cu.usbmodem*` when flashed
-to a Seeed XIAO ESP32-C3 on macOS, while a functionally-identical Arduino
-sketch on the same board and cable works fine.
+to a Seeed XIAO ESP32-C3 on macOS, while functionally-identical Arduino
+and MicroPython sketches on the same board and cable work fine.
 
 ## Environment
 
@@ -15,6 +15,8 @@ sketch on the same board and cable works fine.
 | TinyGo           | 0.41.1 (also tested 0.41.0 — same silent behavior)  |
 | arduino-cli      | 1.5.1                                               |
 | esp32:esp32 core | 3.3.11                                              |
+| MicroPython      | v1.28.0 (2026-04-06) ESP32_GENERIC_C3               |
+| mpremote         | 1.28.0                                              |
 
 ## Prerequisites
 
@@ -69,6 +71,37 @@ tick 2
 
 Actual output: nothing — silent for the full 15-second monitor window.
 
+### MicroPython (second control — works)
+
+Extra prereqs:
+
+```sh
+pip install mpremote   # or: brew install mpremote
+```
+
+Download the `ESP32_GENERIC_C3` firmware `.bin` from
+<https://micropython.org/download/ESP32_GENERIC_C3/> and drop it into
+`micropython/firmware/`. Then:
+
+```sh
+make flash-micropython-firmware   # one-time: erase + install MicroPython
+make flash-micropython            # upload micropython/main.py and reset
+make monitor
+```
+
+Expected AND actual output (the board's REPL auto-runs `main.py` at boot):
+```
+boot
+tick 0
+tick 1
+tick 2
+...
+```
+
+Same board, same cable, same `/dev/cu.usbmodem*` — MicroPython prints
+immediately, so USB-CDC on this hardware/host works and the silence is
+isolated to TinyGo.
+
 ## Observations
 
 - Flash completes successfully in both cases (esptool verify passes; MD5
@@ -88,6 +121,9 @@ Actual output: nothing — silent for the full 15-second monitor window.
   version go1.26`).
 - The chip itself is fine: switching to the Arduino sketch on the same
   cable/port/board prints as expected within seconds of `make flash-arduino`.
+- MicroPython v1.28.0 (`ESP32_GENERIC_C3`) also prints `tick N` correctly
+  over the same USB-CDC endpoint — two independent stacks (Arduino,
+  MicroPython) work; only TinyGo is silent.
 
 ## Sketches
 
@@ -96,16 +132,20 @@ Both sketches do the same thing — print `tick N` over serial once per second.
 - `arduino/arduino.ino` — 8 lines of C++.
 - `tinygo/main.go` — modeled after
   `$(brew --prefix tinygo)/src/examples/echo/echo.go`.
+- `micropython/main.py` — same `tick N` loop in Python (second control).
 
 ## Layout
 
 ```
 .
-├── Makefile             Targets: flash-arduino / flash-tinygo / monitor / clean
+├── Makefile             Targets: flash-arduino / flash-tinygo / flash-micropython[-firmware] / monitor / clean
 ├── README.md            This file
 ├── arduino/
 │   └── arduino.ino      Arduino sketch (control)
-└── tinygo/
-    ├── go.mod
-    └── main.go          TinyGo sketch (bug)
+├── tinygo/
+│   ├── go.mod
+│   └── main.go          TinyGo sketch (bug)
+└── micropython/
+    ├── main.py          MicroPython sketch (second control)
+    └── firmware/        Drop ESP32_GENERIC_C3 .bin here (gitignored)
 ```
